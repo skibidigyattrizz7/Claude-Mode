@@ -74,6 +74,21 @@ export function pitchTexture(size, aniso) {
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'high';
   g.drawImage(lo, 0, 0, W, H);
+  // pitch wear: scuffed, slightly browner patches at both goalmouths, penalty spots and the centre spot
+  {
+    const patch = (xm, zm, rx, rz, a) => {
+      g.save(); g.translate((xm + LW / 2) * ppm, (zm + LH / 2) * ppm); g.scale(rx * ppm, rz * ppm);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+      gr.addColorStop(0, `rgba(78,66,34,${a})`); gr.addColorStop(0.55, `rgba(70,76,34,${a * 0.55})`); gr.addColorStop(1, 'rgba(70,90,36,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore();
+    };
+    for (const sgn of [-1, 1]) {
+      patch(sgn * (PITCH.HL - 2.2), 0, 5.2, 6.5, 0.5);
+      patch(sgn * (PITCH.HL - 1.0), 0, 2.6, 3.6, 0.35);
+      patch(sgn * (PITCH.HL - PEN_SPOT), 0, 1.3, 1.1, 0.3);
+    }
+    patch(0, 0, 2.2, 2.2, 0.28);
+  }
   // fine grass-blade noise: tiled pattern blended on top
   const NS = 128, nc = makeCanvas(NS, NS), ng = nc.getContext('2d');
   const nimg = ng.createImageData(NS, NS);
@@ -278,29 +293,65 @@ export function shirtTexture(kit, number, name, opts = {}) {
   g.globalAlpha = 1;
   // collar trim
   g.fillStyle = kit.secondary; g.fillRect(0, 0, W, H * 0.045);
-  // subtle fabric shading
+  // cloth shading baked into the texture (no extra shader cost): vertical drape, folds under the
+  // shoulders / armpits / at the waist, and a faint knit weave. u wraps the torso (0/1 = front).
   const gr = g.createLinearGradient(0, 0, 0, H);
-  gr.addColorStop(0, 'rgba(255,255,255,0.06)'); gr.addColorStop(1, 'rgba(0,0,0,0.12)');
+  gr.addColorStop(0, 'rgba(255,255,255,0.07)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.02)'); gr.addColorStop(1, 'rgba(0,0,0,0.14)');
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  {
+    let s = 7;
+    const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    // shoulder yoke: lighter band on top, soft crease below it, left and right (u ~ 0.25 / 0.75)
+    for (const cx of [0.25, 0.75]) {
+      const gx = g.createRadialGradient(W * cx, H * 0.2, 2, W * cx, H * 0.2, W * 0.12);
+      gx.addColorStop(0, 'rgba(0,0,0,0.20)'); gx.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gx; g.fillRect(W * (cx - 0.13), H * 0.05, W * 0.26, H * 0.34);
+    }
+    // diagonal drape folds from the arm pits toward the waist (alternating dark / light, wide + soft)
+    for (let i = 0; i < 14; i++) {
+      const u = (i + r() * 0.6) / 14, dir = (u % 0.5) < 0.25 ? 1 : -1;
+      const x0 = W * u, y0 = H * (0.2 + r() * 0.15), len = H * (0.3 + r() * 0.35);
+      const grd = g.createLinearGradient(x0 - 9, 0, x0 + 9, 0);
+      const dark = i & 1;
+      grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(0.5, dark ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.08)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.save(); g.translate(x0, y0); g.rotate(dir * 0.18); g.fillStyle = grd; g.fillRect(-9, 0, 18, len); g.restore();
+    }
+    // waist gather: soft dark band + short horizontal wrinkles above the hem
+    const gw = g.createLinearGradient(0, H * 0.72, 0, H);
+    gw.addColorStop(0, 'rgba(0,0,0,0)'); gw.addColorStop(0.55, 'rgba(0,0,0,0.12)'); gw.addColorStop(1, 'rgba(0,0,0,0.2)');
+    g.fillStyle = gw; g.fillRect(0, H * 0.72, W, H * 0.28);
+    g.strokeStyle = 'rgba(0,0,0,0.10)'; g.lineWidth = 2;
+    for (let i = 0; i < 26; i++) {
+      const x = r() * W, y = H * (0.8 + r() * 0.14), l = 14 + r() * 22;
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y + 3, x + l, y - 1); g.stroke();
+    }
+    // faint knit weave
+    g.fillStyle = 'rgba(0,0,0,0.035)';
+    for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1);
+  }
   const numStr = String(number ?? '');
   const outline = contrastOutline(kit.number, kit.primary);
-  // back number
+  // contrasting halo so numbers read at broadcast distance: wide outline, then fill
+  const halo = (a) => (a === 'rgba(0,0,0,0.25)' ? 'rgba(0,0,0,0.55)' : a);
+  const bigNum = (txt, x, y, px, lw) => {
+    g.font = `bold ${px}px "Arial Black", Impact, Arial, sans-serif`;
+    g.lineJoin = 'round'; g.lineWidth = lw; g.strokeStyle = halo(outline);
+    g.strokeText(txt, x, y);
+    g.fillStyle = kit.number; g.fillText(txt, x, y);
+  };
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `bold ${H * 0.5}px "Arial Black", Impact, Arial, sans-serif`;
-  g.lineWidth = 6; g.strokeStyle = outline; g.lineJoin = 'round';
-  g.strokeText(numStr, W * 0.5, H * 0.6);
-  g.fillStyle = kit.number; g.fillText(numStr, W * 0.5, H * 0.6);
-  // name above number
+  // back number (large) + name
+  bigNum(numStr, W * 0.5, H * 0.6, H * 0.62, 11);
   const surname = String(name || '').split(/[\s.]+/).filter(Boolean).pop() || '';
-  g.font = `bold ${H * 0.11}px Arial, sans-serif`;
+  g.font = `bold ${H * 0.14}px Arial, sans-serif`;
   const nm = surname.toUpperCase();
   const tw = g.measureText(nm).width;
-  const maxW = W * 0.2;
-  g.save(); g.translate(W * 0.5, H * 0.22); if (tw > maxW) g.scale(maxW / tw, 1);
-  g.lineWidth = 3; g.strokeText(nm, 0, 0); g.fillText(nm, 0, 0); g.restore();
-  // front: small number on right chest (player's right = -x => u ~ 0.92), crest on left chest (u ~ 0.08)
-  g.font = `bold ${H * 0.16}px "Arial Black", Arial, sans-serif`;
-  g.lineWidth = 3; g.strokeText(numStr, W * 0.925, H * 0.32); g.fillText(numStr, W * 0.925, H * 0.32);
+  const maxW = W * 0.27;
+  g.save(); g.translate(W * 0.5, H * 0.2); if (tw > maxW) g.scale(maxW / tw, 1);
+  g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = halo(outline); g.strokeText(nm, 0, 0);
+  g.fillStyle = kit.number; g.fillText(nm, 0, 0); g.restore();
+  // front: bigger number on the right chest (player's right = -x => u ~ 0.92), crest on the left chest
+  bigNum(numStr, W * 0.925, H * 0.36, H * 0.24, 7);
   g.fillStyle = kit.secondary;
   g.beginPath(); g.moveTo(W * 0.06, H * 0.22); g.lineTo(W * 0.1, H * 0.22); g.lineTo(W * 0.1, H * 0.34); g.lineTo(W * 0.08, H * 0.4); g.lineTo(W * 0.06, H * 0.34); g.closePath(); g.fill();
   const t = canvasTex(cv, { aniso: 4 });

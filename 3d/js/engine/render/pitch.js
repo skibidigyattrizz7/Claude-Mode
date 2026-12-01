@@ -218,9 +218,10 @@ export function buildFlags(scene, q, track) {
     pole.position.set(xs * HL, 0, zs * HW);
     pole.castShadow = q.shadows;
     const pivot = new THREE.Group(); pivot.position.y = 1.38; pole.add(pivot);
-    const f = new THREE.Mesh(flagGeo, flagMat); pivot.add(f);
+    const fg = track(flagGeo.clone()); // per-flag copy so each cloth ripples on its own
+    const f = new THREE.Mesh(fg, flagMat); pivot.add(f);
     group.add(pole);
-    flags.push({ pivot, geo: flagGeo, ph: Math.random() * 6 });
+    flags.push({ pole, pivot, geo: fg, base: fg.attributes.position.array.slice(), ph: Math.random() * 6 });
   }
   return {
     group,
@@ -228,6 +229,14 @@ export function buildFlags(scene, q, track) {
       for (const f of flags) {
         f.pivot.rotation.y = 0.9 + Math.sin(t * 1.3 + f.ph) * 0.35 + Math.sin(t * 3.7 + f.ph) * 0.12;
         f.pivot.rotation.z = Math.sin(t * 2.1 + f.ph) * 0.05;
+        f.pole.rotation.z = Math.sin(t * 0.9 + f.ph) * 0.012; // pole flexes a touch in the breeze
+        const pa = f.geo.attributes.position.array, b = f.base;
+        for (let i = 0; i < pa.length; i += 3) { // cloth ripple, growing toward the free edge
+          const k = b[i] / 0.42;
+          pa[i + 2] = Math.sin(t * 6 + f.ph + b[i] * 14) * 0.035 * k;
+          pa[i + 1] = b[i + 1] + Math.sin(t * 4.3 + f.ph + b[i] * 9) * 0.012 * k;
+        }
+        f.geo.attributes.position.needsUpdate = true;
       }
     },
   };

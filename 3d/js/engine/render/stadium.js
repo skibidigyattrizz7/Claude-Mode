@@ -84,7 +84,22 @@ export function mergeStatic(root, track, skip = null) {
   return saved;
 }
 
-// stepped seating deck with vertex colours
+const crossRow = (prof) => Math.floor(prof.rows * 0.45);
+// aisles: a stair gangway every AISLE_GAP metres (local x, centred on 0), AISLE_W wide
+const AISLE_GAP = 15, AISLE_W = 1.5;
+const inAisle = (x, pad = 0) => { const m = ((x % AISLE_GAP) + AISLE_GAP) % AISLE_GAP; return Math.min(m, AISLE_GAP - m) < AISLE_W / 2 + pad; };
+// shade of a row: the upper tier's back rows sit under the roof overhang (soft shadow band), and the
+// back of the lower tier is tucked under the upper tier's soffit
+function rowShade(prof, r) {
+  const t = r / prof.rows;
+  if (prof === UP) { const k = Math.min(1, Math.max(0, (t - 0.32) / 0.45)); return 1 - 0.5 * k * k * (3 - 2 * k); }
+  const dd = prof.d0 + r * prof.dep;
+  const k = Math.min(1, Math.max(0, (dd - (UP.d0 - 3.5)) / 6));
+  return 1 - 0.45 * k;
+}
+
+// stepped seating deck with vertex colours: risers, treads, lighter concrete aisle stairs, a
+// handrail-height cross-aisle (vomitory) row and per-row shadow bands
 function stepsGeometry(len, prof, cTread, cRiser) {
   const pos = [], col = [], nor = [], idx = [];
   const quad = (p0, p1, p2, p3, n, c) => {
@@ -93,14 +108,25 @@ function stepsGeometry(len, prof, cTread, cRiser) {
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
   const x0 = -len / 2, x1 = len / 2;
+  const aisleC = [0.55, 0.56, 0.58];
+  const cross = crossRow(prof); // wide walkway row
   for (let r = 0; r < prof.rows; r++) {
     const d = prof.d0 + r * prof.dep, y = prof.y0 + r * prof.rise;
-    const shade = 0.9 + 0.1 * ((r * 7919) % 5) / 5;
-    const ct = cTread.map((c) => c * shade);
+    const sh = rowShade(prof, r);
+    const shade = (0.9 + 0.1 * ((r * 7919) % 5) / 5) * sh;
+    const ct = (r === cross ? aisleC : cTread).map((c) => c * shade * (r === cross ? 0.9 : 1));
+    const cr = cRiser.map((c) => c * sh);
     // riser (vertical face toward pitch = -d)
-    quad([x0, y - prof.rise, d], [x1, y - prof.rise, d], [x1, y, d], [x0, y, d], [0, 0, -1], cRiser);
+    quad([x0, y - prof.rise, d], [x1, y - prof.rise, d], [x1, y, d], [x0, y, d], [0, 0, -1], cr);
     // tread
     quad([x0, y, d], [x1, y, d], [x1, y, d + prof.dep], [x0, y, d + prof.dep], [0, 1, 0], ct);
+    // aisle stair: lighter concrete tread (and riser) sitting just above the seat tread
+    const ac = aisleC.map((c) => c * sh * (0.92 + 0.08 * ((r & 1) ? 1 : 0)));
+    for (let ax = Math.ceil(x0 / AISLE_GAP) * AISLE_GAP; ax < x1; ax += AISLE_GAP) {
+      const a0 = ax - AISLE_W / 2, a1 = ax + AISLE_W / 2;
+      quad([a0, y + 0.012, d], [a1, y + 0.012, d], [a1, y + 0.012, d + prof.dep], [a0, y + 0.012, d + prof.dep], [0, 1, 0], ac);
+      quad([a0, y - prof.rise, d - 0.012], [a1, y - prof.rise, d - 0.012], [a1, y, d - 0.012], [a0, y, d - 0.012], [0, 0, -1], ac.map((c) => c * 0.8));
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -171,6 +197,7 @@ const crowdVS = /* glsl */`
 attribute float aPhase;
 attribute float aTeam;
 attribute float aVar;
+attribute float aRow;
 uniform float uTime;
 uniform vec3 uExcite;
 uniform float uCols;
@@ -178,6 +205,7 @@ varying vec2 vUv;
 varying vec3 vCol;
 varying float vShade;
 varying float vUp;
+varying float vV;
 void main() {
   float ex = aTeam < 0.5 ? uExcite.x : (aTeam < 1.5 ? uExcite.y : uExcite.z);
   float ph = aPhase * 6.2831;
@@ -193,7 +221,8 @@ void main() {
   float col = floor(aVar);
   vUv = vec2((col + uv.x) / uCols, (uv.y + (1.0 - up)) * 0.5);
   vCol = instanceColor;
-  vShade = 0.78 + 0.22 * fract(aPhase * 31.1);
+  vShade = (0.78 + 0.22 * fract(aPhase * 31.1)) * aRow;
+  vV = uv.y;
   vUp = up;
 }`;
 const crowdFS = /* glsl */`
@@ -203,11 +232,14 @@ uniform vec3 uTint;
 varying vec2 vUv;
 varying vec3 vCol;
 varying float vShade;
+varying float vV;
 void main() {
   vec4 t = texture2D(uMap, vUv);
   if (t.a < 0.45) discard;
   float m = clamp((min(t.r, t.b) - t.g) * 2.5, 0.0, 1.0);
   vec3 c = mix(t.rgb, vCol * (0.55 + 0.45 * t.r), m);
+  // lower body is shadowed by the row in front: reads as rows of people, not flat noise
+  c *= mix(0.62, 1.0, smoothstep(0.05, 0.5, vV));
   gl_FragColor = vec4(c * vShade * uLight * uTint, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -249,15 +281,30 @@ export function buildStadium(scene, opts, q, track, schedule) {
   const fasciaMat = track(new THREE.MeshBasicMaterial({ map: fasciaTex, toneMapped: false, color: night ? 0xffffff : 0xdddddd }));
   const roofLightMat = track(new THREE.MeshBasicMaterial({ color: night ? 0xfff6e0 : 0x9aa0a8, toneMapped: !night }));
   const tread = [seatBase.r, seatBase.g, seatBase.b];
-  const lowG = track(stepsGeometry(1, LOW, tread, riser));
-  const upG = track(stepsGeometry(1, UP, tread, riser));
+  const deckGeo = new Map();
+  const decks = (len) => {
+    if (!deckGeo.has(len)) deckGeo.set(len, [track(stepsGeometry(len, LOW, tread, riser)), track(stepsGeometry(len, UP, tread, riser))]);
+    return deckGeo.get(len);
+  };
+  const railMat = stdMat(0xc9ced6, { metalness: 0.7, roughness: 0.35 });
+  const panelMat = stdMat(0x232830, { roughness: 0.6 });
   for (const d of defs) {
     const s = new THREE.Group();
     s.position.set(...d.pos); s.rotation.y = d.rot;
     const L = d.len;
-    // seating decks (unit length geometry scaled along x)
-    const low = new THREE.Mesh(lowG, seatsMat); low.scale.x = L; low.receiveShadow = q.shadows; s.add(low);
-    const up = new THREE.Mesh(upG, seatsMat); up.scale.x = L; up.receiveShadow = q.shadows; s.add(up);
+    // seating decks (tiers with aisles + shadow bands baked into the vertex colours)
+    const [lowG, upG] = decks(L);
+    const low = new THREE.Mesh(lowG, seatsMat); low.receiveShadow = q.shadows; s.add(low);
+    const up = new THREE.Mesh(upG, seatsMat); up.receiveShadow = q.shadows; s.add(up);
+    // front-row barriers: dark panel + steel top rail with posts, at the front of both tiers
+    for (const [prof, yb] of [[LOW, LOW.y0 + 0.05], [UP, UP.y0 + 0.05]]) {
+      const bz = prof.d0 - 0.02;
+      const pn = new THREE.Mesh(track(new THREE.BoxGeometry(L, 0.55, 0.08)), panelMat); pn.position.set(0, yb + 0.28, bz); s.add(pn);
+      const rl = new THREE.Mesh(track(new THREE.BoxGeometry(L, 0.06, 0.08)), railMat); rl.position.set(0, yb + 1.0, bz); s.add(rl);
+      const rl2 = new THREE.Mesh(rl.geometry, railMat); rl2.position.set(0, yb + 0.6, bz); s.add(rl2);
+      const postG = track(new THREE.BoxGeometry(0.07, 1.0, 0.07));
+      for (let x = -L / 2 + 2; x < L / 2; x += 3) { const po = new THREE.Mesh(postG, railMat); po.position.set(x, yb + 0.5, bz); s.add(po); }
+    }
     // front wall
     const fw = new THREE.Mesh(track(new THREE.BoxGeometry(L, LOW.y0, 0.3)), darkM); fw.position.set(0, LOW.y0 / 2 - LOW.rise / 2, 0.15); s.add(fw);
     // concourse back wall between tiers
@@ -317,23 +364,26 @@ export function buildStadium(scene, opts, q, track, schedule) {
       for (let r = 0; r < prof.rows; r++) {
         const y = prof.y0 + r * prof.rise;
         const d = prof.d0 + r * prof.dep + 0.3;
-        for (let x = -L / 2 + 0.6; x < L / 2 - 0.6; x += q.crowdSpacing) {
+        if (r === crossRow(prof)) continue; // walkway
+        const sh = rowShade(prof, r), stag = (r & 1) ? q.crowdSpacing * 0.5 : 0;
+        for (let x = -L / 2 + 0.6 + stag; x < L / 2 - 0.6; x += q.crowdSpacing) {
+          if (inAisle(x, 0.12)) continue; // keep the stair aisles clear
           if (rnd() > q.crowdFill) continue;
           // skip seats behind corners that are hidden by end stands
           // corner overlap: keep the fan only if this stand's surface is the visible (higher) one here
           const other = st.name === 'near' || st.name === 'far' ? Math.abs(x) - END_X : Math.abs(x) - SIDE_Z;
           if (other > -0.5 && d < other) continue;
-          items.push([x + (rnd() - 0.5) * 0.15, y - 0.1, d]);
+          items.push([x + (rnd() - 0.5) * 0.12, y - 0.1, d, sh]);
         }
       }
     }
     const n = items.length;
     const inst = new THREE.InstancedMesh(cgeo, cmat, n);
     inst.frustumCulled = true;
-    const ph = new Float32Array(n), tm = new Float32Array(n), vr = new Float32Array(n);
+    const ph = new Float32Array(n), tm = new Float32Array(n), vr = new Float32Array(n), rs = new Float32Array(n);
     const cosR = Math.cos(st.rot), sinR = Math.sin(st.rot);
     for (let i = 0; i < n; i++) {
-      const [lx, ly, ld] = items[i];
+      const [lx, ly, ld, rsh] = items[i]; rs[i] = rsh;
       // world position of local (lx, ly, ld)
       const wx = st.pos[0] + lx * cosR + ld * sinR;
       const wz = st.pos[2] - lx * sinR + ld * cosR;
@@ -358,6 +408,7 @@ export function buildStadium(scene, opts, q, track, schedule) {
     g2.setAttribute('aPhase', new THREE.InstancedBufferAttribute(ph, 1));
     g2.setAttribute('aTeam', new THREE.InstancedBufferAttribute(tm, 1));
     g2.setAttribute('aVar', new THREE.InstancedBufferAttribute(vr, 1));
+    g2.setAttribute('aRow', new THREE.InstancedBufferAttribute(rs, 1));
     inst.geometry = g2;
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -459,6 +510,7 @@ export function buildStadium(scene, opts, q, track, schedule) {
   const towers = [];
   const glowTex = track(cachedTex('glow', () => radialTexture('rgba(255,250,235,0.95)', 'rgba(255,240,210,0)', 128)));
   const glowMat = track(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, opacity: night ? 0.9 : 0 }));
+  const haloMat = track(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, opacity: 0.32, color: 0xcfdcff }));
   for (const xs of [-1, 1]) for (const zs of [-1, 1]) {
     const x = xs * (END_X + 22), z = zs * (SIDE_Z + 22);
     const Ht = 58;
@@ -471,9 +523,33 @@ export function buildStadium(scene, opts, q, track, schedule) {
     const face = new THREE.Mesh(track(new THREE.PlaneGeometry(10.4, 5.4)), lampMat); face.position.z = 0.31; head.add(face);
     group.add(head);
     if (night) {
-      const glow = new THREE.Sprite(glowMat); glow.scale.set(34, 22, 1); glow.position.copy(head.position).multiplyScalar(0.985); group.add(glow);
+      // bright core + wide soft halo per tower (additive sprites: cheap, no post-processing)
+      const glow = new THREE.Sprite(glowMat); glow.scale.set(30, 20, 1); glow.position.copy(head.position).multiplyScalar(0.985); group.add(glow);
+      const halo = new THREE.Sprite(haloMat); halo.scale.set(110, 80, 1); halo.position.copy(head.position).multiplyScalar(0.97); group.add(halo);
     }
     towers.push(new THREE.Vector3(x, Ht + 2.5, z));
+  }
+
+  // ---------------- night: roof rim light glows (high tier) and warm light pools on the pitch (med+)
+  if (night && opts.quality === 'high') {
+    const rimMat = track(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, opacity: 0.5, color: 0xfff1d0 }));
+    const ry = ROOF.yF - 1.1, rz = ROOF.front + 0.6;
+    for (const st of stands) {
+      const half = st.len / 2 - 12, c = Math.cos(st.rot), sn = Math.sin(st.rot);
+      for (let lx = -half; lx <= half + 0.1; lx += 20) {
+        const sp = new THREE.Sprite(rimMat); sp.scale.set(11, 6, 1);
+        sp.position.set(st.pos[0] + lx * c + rz * sn, ry, st.pos[2] - lx * sn + rz * c);
+        group.add(sp);
+      }
+    }
+  }
+  if (night && q.spots) {
+    const poolTex = track(cachedTex('pool', () => radialTexture('rgba(255,244,220,0.55)', 'rgba(255,244,220,0)', 128)));
+    const poolMat = track(new THREE.MeshBasicMaterial({ map: poolTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false, opacity: 0.34 }));
+    const poolG = track(new THREE.PlaneGeometry(78, 60)); poolG.rotateX(-Math.PI / 2);
+    for (const xs of [-1, 1]) for (const zs of [-1, 1]) {
+      const m = new THREE.Mesh(poolG, poolMat); m.position.set(xs * 26, 0.05, zs * 17); m.renderOrder = 1; group.add(m);
+    }
   }
 
   // ---------------- sky
