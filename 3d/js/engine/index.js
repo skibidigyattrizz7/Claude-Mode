@@ -10,7 +10,7 @@ import { Hud } from './ui/hud.js';
 import { AdminUi } from './ui/admin.js';
 import { ADMIN_EFFECTS } from './core/admin.js';
 import { GoalCard, goalCardInfo } from './ui/goalcard.js';
-import { MatchAudio } from './ui/audio.js';
+import { MatchAudio } from './audio/stadium.js'; // new stadium sound engine (crowd ends, ducking, kick/keeper/whistle variants)
 import { Commentary } from './ui/commentary.js';
 import { createCommentary } from './audio/commentary.js';
 import { resolveMatchKits } from './core/kits.js';
@@ -475,8 +475,8 @@ export function createMatch(container, opts = {}) {
         case 'whistle': audio.whistle(f.n); break;
         case 'net': audio.net(f.s); break;
         case 'post': audio.post(); hud.toast('WOODWORK!', '#ffe14d'); doShake(0.5); commentary.say('post', {}); say({ type: 'post' }); break;
-        case 'save': audio.ooh(); hud.toast('SAVE!', '#46d17a'); commentary.say('save', { name: playerData(f.pi).name }); say({ type: 'save', playerName: playerData(f.pi).name }); break;
-        case 'punch': audio.ooh(); hud.toast('PUNCHED CLEAR', '#46d17a', 1.2); break;
+        case 'save': audio.ooh(); audio.keeperCatch?.(0.6); hud.toast('SAVE!', '#46d17a'); commentary.say('save', { name: playerData(f.pi).name }); say({ type: 'save', playerName: playerData(f.pi).name }); break;
+        case 'punch': audio.ooh(); audio.parry?.(0.7); hud.toast('PUNCHED CLEAR', '#46d17a', 1.2); break;
         case 'rocket': doShake(0.25); say({ type: 'attack' }); break;
         case 'timed': hud.timed(f.q, f.pi); break;
         case 'skill': {
