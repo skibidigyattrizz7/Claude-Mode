@@ -165,6 +165,15 @@ export function runFut(root, opts) {
   const nation = NATION_BY_CODE[best.nat];
   const club = clubById(best.club);
   const sfx = new Sfx();
+  // Sound hooks: opts.onSound(name, { level, walkout }) fires for every effect (riser, rip, boom, hit, sting, pop) so the
+  // host app can play its own audio; opts.mute silences the built-in synthesised effects. opts.onStage(kind) fires per beat.
+  for (const name of ['riser', 'rip', 'boom', 'hit', 'sting', 'pop']) {
+    const synth = sfx[name].bind(sfx);
+    sfx[name] = (...a) => {
+      try { if (opts.onSound) opts.onSound(name, { level: pull.level, walkout: pull.walkout, big: !!a[0] }); } catch { /* host hook must never break the opening */ }
+      if (!opts.mute) synth(...a);
+    };
+  }
 
   let phase = 'ready'; // ready -> playing -> reveal -> grid
   const timers = [];
@@ -210,6 +219,8 @@ export function runFut(root, opts) {
   const center = h('div', { class: 'pk2-center' }, cardWrap, packWrap, coin);
   const figCanvas = h('canvas', { class: 'pk2-figcanvas', 'aria-hidden': 'true' });
   const figWrap = h('div', { class: 'pk2-fig', 'aria-hidden': 'true' }, h('div', { class: 'pk2-figshadow' }), figCanvas);
+  const pips = pull.walkout && !reduce ? h('div', { class: 'pk2-steps', 'aria-hidden': 'true' },
+    ['Nation', 'Position', 'Club'].map((t, i) => h('span', { class: 'pk2-pip', style: { '--n': i } }, h('i'), t))) : null;
   const cont = h('button', { class: 'pm-btn pm-btn--primary pk2-continue', onclick: (e) => { e.stopPropagation(); toGrid(); } }, 'Continue');
   const reveal = h('div', { class: 'pk2-reveal' },
     h('div', { class: 'pk2-revealname' }, best.name, best.special ? h('span', { class: `pm-sp-badge sp-${best.special}` }, SPECIAL_BADGE[best.special] || best.special) : null),
@@ -218,12 +229,12 @@ export function runFut(root, opts) {
   const cam = h('div', { class: 'pk2-cam' },
     h('div', { class: 'pk2-sky' }), h('div', { class: 'pk2-stands' }), h('div', { class: 'pk2-rig' }), h('div', { class: 'pk2-cones' }),
     h('div', { class: 'pk2-floor' }, h('div', { class: 'pk2-line' })),
-    h('div', { class: 'pk2-column' }), smoke, bannerL, bannerR, figWrap, center, caption, tap, reveal);
+    h('div', { class: 'pk2-column' }), smoke, bannerL, bannerR, figWrap, center, caption, pips, tap, reveal);
   const scene = h('div', { class: 'pk2-scene' }, cam);
   const skipBtn = h('button', { class: 'pm-po-skip pm-btn pm-btn--ghost', onclick: (e) => { e.stopPropagation(); toGrid(); } }, 'Skip ›');
   const toggle = opts.onSwitchAnim ? animToggle('new', (m) => opts.onSwitchAnim(m)) : null;
   const ov = h('div', {
-    class: `pm-po pk2 lvl-${pull.level} ${pull.walkout ? 'is-walk' : ''} k-${pull.key}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': `Opening ${pack.name}`,
+    class: `pm-po pk2 lvl-${pull.level} ${pull.walkout ? 'is-walk' : ''} ${reduce ? 'is-reduce' : ''} k-${pull.key}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': `Opening ${pack.name}`,
     style: { '--c1': cDark, '--c2': cMain, '--c3': cLight, '--flare': cMain, '--accent': cMain },
   }, bgEl, rays, scene, canvas, flash, black, skipBtn, toggle);
   pinOverlay(ov); pinSkip(skipBtn); // viewport-sized + Skip in the safe area even before any stylesheet applies
@@ -309,6 +320,7 @@ export function runFut(root, opts) {
   function beat(kind, dur) {
     if (phase !== 'playing' && !(kind === 'figure' && phase === 'reveal')) return;
     const lv = pull.level;
+    try { if (opts.onStage) opts.onStage(kind, { level: lv, walkout: pull.walkout }); } catch { /* host hook */ }
     switch (kind) {
       case 'rise': setState('s-rise'); if (lv >= 1) sfx.riser(); break;
       case 'tension': setState('s-tense'); break;
@@ -334,7 +346,7 @@ export function runFut(root, opts) {
         if (lv >= 2) shake(false);
         break;
       }
-      case 'card': setState('s-card'); break;
+      case 'card': setState('s-card'); if (reduce) setState('s-open'); break;
       case 'banners': setState('s-banners'); sfx.hit(); shake(false); break;
       case 'promo': setState('s-promo'); sfx.hit(); shake(true); punch(bannerL); punch(bannerR);
         say(promo ? promo.name : best.special === 'lotg' ? 'Legend of the Game' : 'Classic', best.moment || (promo && promo.desc) || '');
@@ -375,11 +387,13 @@ export function runFut(root, opts) {
     phase = 'reveal';
     setState('s-flip'); caption.classList.remove('show');
     sfx.boom(pull.walkout); sfx.sting();
-    retrigger(flash, 'go');
-    const r = rectOf(cardWrap);
-    sparks.burst(r.x + r.w / 2, r.y + r.h / 2, sparkCols, [30, 70, 120, 180][pull.level], [5, 7, 9, 11][pull.level]);
-    if (!pull.walkout && pull.level >= 1) sparks.fireworks([sparks.w * 0.15, sparks.w * 0.85], sparks.h * 0.74, sparkCols, 1300, 420);
-    at(550, () => { if (phase === 'reveal') { setState('s-done'); cont.focus({ preventScroll: true }); } });
+    if (!reduce) { // reduced motion: a plain crossfade, no flash, sparks or fireworks
+      retrigger(flash, 'go');
+      const r = rectOf(cardWrap);
+      sparks.burst(r.x + r.w / 2, r.y + r.h / 2, sparkCols, [30, 70, 120, 180][pull.level], [5, 7, 9, 11][pull.level]);
+      if (!pull.walkout && pull.level >= 1) sparks.fireworks([sparks.w * 0.15, sparks.w * 0.85], sparks.h * 0.74, sparkCols, 1300, 420);
+    }
+    at(reduce ? 300 : 550, () => { if (phase === 'reveal') { setState('s-done'); cont.focus({ preventScroll: true }); } });
   }
 
   function startFigure() {
@@ -411,8 +425,7 @@ export function runFut(root, opts) {
     sparks.clearAll();
     caption.classList.remove('show');
     setState('s-flip');
-    const r = rectOf(cardWrap);
-    sparks.burst(r.x + r.w / 2, r.y + r.h / 2, sparkCols, [20, 40, 70, 110][pull.level], [5, 6, 8, 9][pull.level]);
+    if (!reduce) { const r = rectOf(cardWrap); sparks.burst(r.x + r.w / 2, r.y + r.h / 2, sparkCols, [20, 40, 70, 110][pull.level], [5, 6, 8, 9][pull.level]); }
     setState('s-done');
     setTimeout(() => cont.focus({ preventScroll: true }), 30);
   }

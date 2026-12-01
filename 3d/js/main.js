@@ -143,7 +143,7 @@ function loadEngine() {
 }
 function loadMeta() {
   if (!metaPromise) {
-    metaPromise = import(retryUrl('./meta/index.js?v=vinson38', ++metaTries))
+    metaPromise = import(retryUrl('./meta/index.js?v=vinson39', ++metaTries))
       .then((m) => {
         for (const fn of ['mountMeta', 'getNationalTeams', 'getSavedUltimateTeam']) {
           if (typeof m[fn] !== 'function') throw new Error(`meta/index.js does not export ${fn}()`);

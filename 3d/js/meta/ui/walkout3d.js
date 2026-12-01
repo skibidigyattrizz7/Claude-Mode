@@ -431,7 +431,7 @@ export class TunnelScene {
     if (this.active) { this.active.stop(); this.active = null; }
     window.removeEventListener('resize', this._onResize);
     if (this.rig) { this.scene.remove(this.rig.root); this.rig.dispose(); this.rig = null; }
-    if (this._geoHeld) { releaseGeometry(); this._geoHeld = false; }
+    if (this._geoHeld) { this._geoHeld = false; try { releaseGeometry(); } catch { /* ignore */ } } // engine releaseGeometry() trips on the null `beard` entry; never let it abort the teardown
     if (this.shared) { this.shared.dispose(); this.shared = null; }
     this.audio.dispose();
     this.scene.traverse((o) => {
@@ -521,7 +521,7 @@ export class WalkoutFigure {
     this.disposed = true; cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this._onResize);
     if (this.rig) { this.scene.remove(this.rig.root); this.rig.dispose(); this.rig = null; }
-    if (this._geoHeld) { releaseGeometry(); this._geoHeld = false; }
+    if (this._geoHeld) { this._geoHeld = false; try { releaseGeometry(); } catch { /* ignore */ } } // engine releaseGeometry() trips on the null `beard` entry; never let it abort the teardown
     if (this.shared) { this.shared.dispose(); this.shared = null; }
     this.scene.traverse((o) => { if (o.material && o.material.dispose) o.material.dispose(); });
     this.renderer.dispose();

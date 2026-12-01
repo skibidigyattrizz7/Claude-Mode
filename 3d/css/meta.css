@@ -1754,3 +1754,9 @@ sup .ps-inf { width: .95em; height: .5em; }
   .pm-ob-side h2 { font-size: 26px; }
   .pm-ob2 .pm-swatches { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
 }
+
+/* pack summary: duplicate note + per-card transfer-list action (sorted by rating in packopen_common.js) */
+.pm-po-dupnote { margin-top: auto; padding: 0 4px; font: 600 12px/1.2 var(--font-body); color: var(--warn); text-align: center; }
+.pm-po-dupnote + .pm-po-actions { margin-top: 0; }
+.pm-po-actions .pm-po-list { min-height: 34px; }
+@media (max-width: 600px) { .pm-po-dupnote { font-size: 11px; } .pm-po-actions .pm-po-list { min-height: 32px; } }

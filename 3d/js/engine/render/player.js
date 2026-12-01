@@ -269,7 +269,7 @@ export function acquireGeometry() {
 export function releaseGeometry() {
   GEO_REFS--;
   if (GEO_REFS <= 0 && GEO) {
-    for (const k in GEO) { const v = GEO[k]; if (Array.isArray(v)) v.forEach((x) => x.dispose()); else v.dispose(); }
+    for (const k in GEO) { const v = GEO[k]; if (Array.isArray(v)) v.forEach((x) => x?.dispose?.()); else v?.dispose?.(); } // some slots (e.g. "no beard") are null
     GEO = null; GEO_REFS = 0;
     for (const g of MERGED.values()) g.dispose();
     MERGED.clear();

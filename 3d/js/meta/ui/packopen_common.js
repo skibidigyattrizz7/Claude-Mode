@@ -75,7 +75,7 @@ function packsCssLink() {
 export function ensureCss(root) {
   try {
     if (typeof document === 'undefined' || packsCssLink()) return;
-    const href = new URL('../../../css/packs.css', import.meta.url).href;
+    const href = new URL('../../../css/packs.css', import.meta.url).href + '?v=20261201p'; // bump with packs.css
     (document.head || root || document.body).appendChild(h('link', { rel: 'stylesheet', href, 'data-pm-packs-css': '1' }));
   } catch { /* ignore */ }
 }
@@ -209,17 +209,19 @@ export function makeGrid(stage, pack, players, opts, destroy) {
     const dupValue = players.filter((x) => x.dup && x.state === 'new').reduce((a, x) => a + opts.sellValue(x.p), 0);
     const allValue = players.filter((x) => x.state === 'new').reduce((a, x) => a + opts.sellValue(x.p), 0);
     const grid = h('div', { class: 'pm-po-grid' });
-    // best card first (and larger), like FC's pack summary; the rest keep their pack order
-    const bestIdx = players.reduce((bi, x, i) => ((x.p.ovr || 0) > (players[bi].p.ovr || 0) ? i : bi), 0);
-    const order = players.length ? [players[bestIdx], ...players.filter((_, i) => i !== bestIdx)] : [];
+    // every card sorted by rating, highest first (ties keep pack order); the top card is shown larger like FC's summary
+    const order = players.slice().sort((a, b) => (Number(b.p.ovr) || 0) - (Number(a.p.ovr) || 0));
+    const bestIdx = order.length ? players.indexOf(order[0]) : 0;
     const coin = () => h('i', { class: 'pm-coin', 'aria-hidden': 'true' });
     for (const x of order) {
       const best = x === players[bestIdx] && players.length > 2;
       const tile = h('div', { class: `pm-po-item ${x.dup ? 'is-dup' : ''} is-${x.state} ${best ? 'is-best' : ''}` },
         x.dup ? h('div', { class: 'pm-po-badge dup' }, 'Duplicate') : h('div', { class: 'pm-po-badge new' }, 'New'),
         playerCard(x.p, { size: 'sm' }),
+        x.dup && x.state === 'new' ? h('div', { class: 'pm-po-dupnote' }, 'Already in your club') : null,
         x.state === 'new' ? h('div', { class: 'pm-po-actions' },
           !x.dup ? h('button', { class: 'pm-btn pm-btn--sm pm-btn--primary', onclick: () => send(x) }, 'To club') : null,
+          !x.dup && opts.onTransfer && canTransfer(x.pid) ? h('button', { class: 'pm-btn pm-btn--sm pm-po-list', title: 'Add to club and put on your transfer list', onclick: () => transfer(x) }, 'Transfer list') : null,
           x.dup && opts.onVault ? h('button', { class: 'pm-btn pm-btn--sm pm-btn--primary', title: 'Send to SBC storage', onclick: () => vault(x) }, 'To SBC storage') : null,
           h('button', { class: 'pm-btn pm-btn--sm pm-po-sell', 'aria-label': `Quick sell for ${fmtNum(opts.sellValue(x.p))} coins`, onclick: () => sell(x) },
             h('span', null, 'Quick sell'), h('b', null, coin(), fmtNum(opts.sellValue(x.p)))))

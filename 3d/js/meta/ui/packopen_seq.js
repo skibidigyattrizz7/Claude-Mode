@@ -50,31 +50,39 @@ export function classifyPull(best, promoById = {}) {
  * Timed beat list for one opening. Each step: { kind, at, dur }. Kinds, in play order:
  *   rise, tension, rip, burst, card, [banners, (promo), flag, rating, club, fireworks], [flag (quick)], flip, [figure], done
  * @param pull result of classifyPull
- * @param opts { reduce: prefers-reduced-motion, figure: try the 3D player at the end (walkouts only) }
+ * @param opts { reduce: prefers-reduced-motion (short crossfade: card, flip, done), figure: try the 3D player at the end (walkouts only) }
  */
 export function buildPackSequence(pull, opts = {}) {
-  const k = opts.reduce ? 0.45 : 1;
   const steps = [];
   let t = 0;
-  const add = (kind, dur, gapAfter = dur) => { steps.push({ kind, at: Math.round(t), dur: Math.round(dur * k) }); t += gapAfter * k; };
+  const add = (kind, dur, gapAfter = dur) => { steps.push({ kind, at: Math.round(t), dur: Math.round(dur) }); t += gapAfter; };
+  if (opts.reduce) {
+    // prefers-reduced-motion: no rip, shake or banner stages, just the pack crossfading into the card
+    add('card', 250, 300);
+    add('flip', 300, 350);
+    add('done', 0, 0);
+    return steps;
+  }
+  // Pace (owner brief: plain packs open fast, a walkout never runs much past ~6 s from the tap):
+  //   plain gold ~2.1 s to the card, rare gold / 80+ ~2.5 s, walkout ~4.9 s (promo/prestige banner adds 0.7 s).
   const big = pull.level >= 2;
-  add('rise', 650);
-  add('tension', big ? 700 : 420);
-  add('rip', 520);
-  add('burst', 350, big ? 350 : 250);
-  add('card', 700, pull.walkout ? 750 : 650);
+  add('rise', 380);
+  add('tension', big ? 420 : 260);
+  add('rip', 380);
+  add('burst', 230, big ? 250 : 200);
+  add('card', 420, pull.walkout ? 450 : 350);
   if (pull.walkout) {
-    add('banners', 650, 800);
-    if (pull.promoId || pull.prestige) add('promo', 1300);
-    add('flag', 1450);
-    add('rating', 1450);
-    add('club', 1900);
-    add('fireworks', 500);
+    add('banners', 350, 450);
+    if (pull.promoId || pull.prestige) add('promo', 700);
+    add('flag', 700);
+    add('rating', 700);
+    add('club', 900);
+    add('fireworks', 300);
     add('flip', 700, 650);
-    if (opts.figure) add('figure', 3200, 0);
+    if (opts.figure) add('figure', 2600, 0);
   } else {
-    add('flag', 850);
-    add('flip', 650, 450);
+    add('flag', 600);
+    add('flip', 600, 450);
   }
   add('done', 0, 0);
   return steps;
